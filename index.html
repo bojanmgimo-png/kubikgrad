@@ -1,0 +1,1110 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Кубикград</title>
+<meta name="claude:search" content="Кубикград: 3D-игра-конструктор из пластиковых кубиков с шипами для детей 8–12 лет. Игрок собирает модели по образцу (башня, домик, собака, ракета, машина, корабль, робот, замок, вилла) на трёх уровнях сложности или строит что угодно в свободном режиме и сохраняет проекты в разделе «Мои постройки». Яркая 3D-сцена на синем фоне, палитра деталей и цветов, вращаемая камера, тихая фоновая музыка. Brick builder, building blocks sandbox.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;600;800&family=Unbounded:wght@600;800&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: the 3D play mat fills the screen; chunky white "sticker" panels float over it. One visual world, single theme. */
+:root{--mat:#17307a;--mat2:#0f2260;--ink:#0d1b47;--paper:#ffffff;--sun:#ffd23f;--brick:#e3342b;--leaf:#2fae5b;--mute:#5c6a94;
+  --display:'Unbounded','Arial Black',system-ui,sans-serif;--body:'Onest','Segoe UI',system-ui,sans-serif;color-scheme:light}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--mat);color:var(--ink);font:600 15px/1.35 var(--body);overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none}
+button{font:inherit;color:inherit;cursor:pointer}
+input{font:inherit;color:inherit;user-select:text;-webkit-user-select:text;border:3px solid var(--ink);border-radius:12px;padding:10px 12px;width:100%}
+button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+h1,h2,h3{font-family:var(--display);margin:0;text-wrap:balance}
+.panel{background:var(--paper);border:3px solid var(--ink);border-radius:14px;box-shadow:5px 5px 0 var(--ink)}
+.btn{background:var(--paper);border:3px solid var(--ink);border-radius:12px;padding:9px 14px;font-weight:800;box-shadow:3px 3px 0 var(--ink);transition:transform .08s,box-shadow .08s}
+.btn:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 var(--ink)}
+.btn:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--ink)}
+.btn.sun{background:var(--sun)}
+.btn.on{background:var(--brick);color:#fff}
+.btn[disabled]{opacity:.45;pointer-events:none}
+[hidden]{display:none!important}
+#stage{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<style>
+#home{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:clamp(18px,4vw,48px);pointer-events:none}
+#home>*{pointer-events:auto}
+#home h1{font-size:clamp(40px,8vw,104px);line-height:.95;color:#fff;letter-spacing:-.02em;text-shadow:5px 5px 0 var(--ink)}
+#home h1 span{color:var(--sun)}
+#home .lead{color:#dfe7ff;font-size:clamp(16px,2vw,21px);max-width:30ch;margin:14px 0 0}
+#home .go{display:flex;gap:16px;flex-wrap:wrap}
+#home .go button{text-align:left;padding:16px 20px;min-width:min(270px,100%);border-radius:16px}
+#home .go b{display:block;font-family:var(--display);font-size:20px;margin-bottom:4px}
+#home .go small{font-weight:600;color:var(--mute);font-size:14px}
+</style>
+<section id="home">
+  <div>
+    <h1>Кубик<span>град</span></h1>
+    <p class="lead">Собирай дома, машины, роботов и всё, что придумаешь, из настоящих на вид кубиков.</p>
+  </div>
+  <div class="go">
+    <button class="btn sun" id="goLevels"><b>Сборка по образцу</b><small>10 моделей, три уровня сложности, звёзды</small></button>
+    <button class="btn" id="goFree"><b>Свободная стройка</b><small>Все детали и цвета, никаких правил</small></button>
+    <button class="btn" id="goBuilds"><b>Мои постройки</b><small id="buildsCount">Сохранённые проекты</small></button>
+  </div>
+</section>
+
+<style>
+#levels,#builds{position:fixed;inset:0;background:rgba(13,27,71,.93);overflow:auto;padding:clamp(14px,3vw,36px);touch-action:pan-y}
+#levels header,#builds header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:8px}
+#levels h2,#builds h2{color:#fff;font-size:clamp(22px,3.4vw,34px);flex:1}
+#starTotal{font-family:var(--display);color:var(--sun);font-size:20px}
+.tier{color:#dfe7ff;margin:22px 0 10px;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+.tier h3{font-size:17px;color:#fff}
+.tier span{font-size:14px;color:#aebbe6}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:16px}
+.card{padding:10px;text-align:left;display:flex;flex-direction:column;gap:4px}
+.card img{width:100%;aspect-ratio:1;object-fit:contain;background:#e9eefc;border-radius:8px}
+.card b{font-family:var(--display);font-size:14px}
+.card small{color:var(--mute)}
+.stars{color:#c9d0e6;letter-spacing:2px;font-size:18px}
+.stars i{font-style:normal;color:#f2b400}
+.card.locked{opacity:.55;pointer-events:none}
+.card .row{margin-top:6px}
+.card .row .btn{padding:5px 10px;font-size:13px}
+.card.new{align-items:center;justify-content:center;min-height:200px;font-family:var(--display);font-size:15px;text-align:center}
+#buildsNote{color:#aebbe6;font-size:14px;margin:6px 0 16px;max-width:70ch}
+</style>
+<section id="levels" hidden>
+  <header>
+    <button class="btn" id="levelsBack">← Назад</button>
+    <h2>Выбери модель</h2>
+    <div id="starTotal"></div>
+  </header>
+  <div id="levelList"></div>
+</section>
+
+<section id="builds" hidden>
+  <header>
+    <button class="btn" id="buildsBack">← Назад</button>
+    <h2>Мои постройки</h2>
+  </header>
+  <p id="buildsNote">Открой постройку, чтобы строить дальше. Новая постройка попадает сюда после кнопки «Сохранить» в свободной стройке.</p>
+  <div class="cards" id="buildList"></div>
+</section>
+
+<style>
+#hud{position:fixed;inset:0;pointer-events:none;display:grid;grid-template:"top top" auto "dock right" 1fr / auto 1fr;gap:12px;padding:12px}
+#hud>*{pointer-events:auto}
+#top{grid-area:top;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#task{flex:1;min-width:180px;padding:8px 14px;display:flex;flex-direction:column}
+#task b{font-family:var(--display);font-size:15px}
+#task span{font-size:14px;color:var(--mute)}
+#tools{display:flex;gap:8px;flex-wrap:wrap}
+#dock{grid-area:dock;width:236px;padding:10px;display:flex;flex-direction:column;gap:10px;min-height:0;align-self:start;max-height:100%}
+#cats{display:flex;flex-wrap:wrap;gap:4px}
+#cats button{border:2px solid var(--ink);background:#fff;border-radius:8px;padding:3px 7px;font-size:12.5px;font-weight:800}
+#cats button.on{background:var(--ink);color:#fff}
+#pieces{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;overflow:auto;min-height:0;touch-action:pan-y}
+#pieces button{border:2px solid #cfd6ea;background:#f3f6ff;border-radius:10px;padding:2px;display:flex;flex-direction:column;align-items:center;font-size:11px;font-weight:800;line-height:1.1;padding-bottom:4px}
+#pieces img{width:100%;aspect-ratio:1;pointer-events:none}
+#pieces button.on{border-color:var(--ink);background:var(--sun)}
+#pieces button.need,#colors button.need{animation:need 1s infinite alternate}
+@keyframes need{to{box-shadow:0 0 0 4px var(--leaf)}}
+#colors{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
+#colors button{aspect-ratio:1;border-radius:50%;border:2px solid var(--ink);padding:0}
+#colors button.on{outline:3px solid var(--sun);outline-offset:1px;transform:scale(1.12)}
+#colors button.tr{background-image:linear-gradient(135deg,rgba(255,255,255,.75) 0 35%,transparent 36%)}
+#right{grid-area:right;display:flex;flex-direction:column;align-items:flex-end;justify-content:space-between;pointer-events:none;min-height:0}
+#right>*{pointer-events:auto}
+#preview{width:210px;height:210px;border:4px solid var(--ink);border-radius:4px;box-shadow:5px 5px 0 var(--ink);position:relative;cursor:zoom-in}
+#preview.big{width:min(430px,60vw);height:min(430px,60vw);cursor:zoom-out}
+#preview span{position:absolute;left:0;top:0;background:var(--ink);color:#fff;font-size:12px;padding:2px 8px}
+#cam{display:flex;gap:6px}
+#cam button{width:44px;height:44px;padding:0;font-size:20px}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);padding:10px 18px;max-width:min(560px,90vw);text-align:center;pointer-events:none;transition:opacity .25s}
+#toast.off{opacity:0}
+@media (max-width:760px){
+  #hud{grid-template:"top" auto "right" 1fr "dock" auto / 1fr;padding:8px;gap:8px}
+  #dock{width:auto;max-height:34vh}
+  #pieces{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:68px;overflow-x:auto;touch-action:pan-x}
+  #colors{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:30px;overflow-x:auto;padding:4px;touch-action:pan-x}
+  #preview{width:130px;height:130px}
+  .btn{padding:7px 10px}
+  #toast{bottom:38vh}
+}
+</style>
+<section id="hud" hidden>
+  <div id="top">
+    <button class="btn" id="exit">← Выйти</button>
+    <div class="panel" id="task"><b id="taskTitle"></b><span id="taskText"></span></div>
+    <div id="tools">
+      <button class="btn" id="tRot" title="Клавиша R или правая кнопка мыши">Повернуть</button>
+      <button class="btn" id="tErase" title="Клавиша E">Ластик</button>
+      <button class="btn" id="tUndo" title="Ctrl+Z">Отменить</button>
+      <button class="btn sun" id="tCheck">Проверить</button>
+      <button class="btn sun" id="tSave">Сохранить</button>
+      <button class="btn" id="tClear">Очистить</button>
+      <button class="btn" id="tSound">Звук: вкл</button>
+      <button class="btn" id="tMusic">Музыка: вкл</button>
+    </div>
+  </div>
+  <aside class="panel" id="dock">
+    <div id="cats"></div>
+    <div id="pieces"></div>
+    <div id="colors"></div>
+  </aside>
+  <div id="right">
+    <div id="preview" hidden><span>Образец</span></div>
+    <div id="cam">
+      <button class="btn" id="cL" aria-label="Повернуть камеру влево">◀</button>
+      <button class="btn" id="cR" aria-label="Повернуть камеру вправо">▶</button>
+      <button class="btn" id="cIn" aria-label="Приблизить">+</button>
+      <button class="btn" id="cOut" aria-label="Отдалить">−</button>
+    </div>
+  </div>
+</section>
+<div class="panel off" id="toast"></div>
+
+<style>
+.veil{position:fixed;inset:0;background:rgba(13,27,71,.6);display:grid;place-items:center;padding:16px;touch-action:pan-y;overflow:auto}
+.modal{padding:22px;max-width:520px;width:100%;display:flex;flex-direction:column;gap:14px}
+.modal h2{font-size:24px}
+.modal p{margin:0;color:var(--mute)}
+.modes{display:flex;flex-direction:column;gap:10px}
+.modes button{text-align:left;display:grid;grid-template-columns:1fr auto;gap:2px 12px}
+.modes b{font-family:var(--display);font-size:15px}
+.modes small{grid-column:1;color:var(--mute);font-weight:600}
+.modes .stars{grid-row:1/3;grid-column:2;align-self:center}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+#winStars{font-size:54px;letter-spacing:6px;text-align:center;color:#c9d0e6}
+#winStars i{font-style:normal;color:#f2b400}
+#winVeil{place-items:end center;background:rgba(13,27,71,.2);padding-bottom:28px}
+#confetti{position:fixed;inset:0;pointer-events:none;width:100%;height:100%}
+</style>
+<div class="veil" id="modeVeil" hidden>
+  <div class="panel modal">
+    <h2 id="modeTitle"></h2>
+    <p>Чем сложнее способ, тем больше звёзд.</p>
+    <div class="modes">
+      <button class="btn" data-mode="step"><b>По шагам</b><span class="stars"><i>★</i>☆☆</span><small>Подсказка показывает, куда ставить каждую деталь.</small></button>
+      <button class="btn" data-mode="ghost"><b>По контуру</b><span class="stars"><i>★★</i>☆</span><small>На площадке виден прозрачный контур всей модели.</small></button>
+      <button class="btn" data-mode="pic"><b>По картинке</b><span class="stars"><i>★★★</i></span><small>Только образец в углу. Строй в любом месте площадки.</small></button>
+    </div>
+    <div class="row"><button class="btn" id="modeCancel">Отмена</button></div>
+  </div>
+</div>
+<div class="veil" id="winVeil" hidden>
+  <div class="panel modal">
+    <h2 id="winTitle">Готово!</h2>
+    <div id="winStars"></div>
+    <p id="winText"></p>
+    <div class="row">
+      <button class="btn sun" id="winNext">Следующая модель</button>
+      <button class="btn" id="winHarder">Сыграть сложнее</button>
+      <button class="btn" id="winKeep">Достроить в свободной стройке</button>
+      <button class="btn" id="winList">К списку</button>
+    </div>
+  </div>
+</div>
+<div class="veil" id="askVeil" hidden>
+  <div class="panel modal">
+    <h2 id="askTitle"></h2>
+    <p id="askText"></p>
+    <div class="row"><button class="btn on" id="askYes">Да</button><button class="btn" id="askNo">Нет</button></div>
+  </div>
+</div>
+<div class="veil" id="nameVeil" hidden>
+  <div class="panel modal">
+    <h2>Как назвать постройку?</h2>
+    <input id="buildName" maxlength="30" autocomplete="off" aria-label="Название постройки">
+    <div class="row"><button class="btn sun" id="nameOk">Сохранить</button><button class="btn" id="nameCancel">Отмена</button></div>
+  </div>
+</div>
+<canvas id="confetti"></canvas>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+'use strict';
+/* ====================== constants ====================== */
+const N = 28;            // baseplate size in studs
+const PH = 0.4;          // plate height (1 stud pitch = 1 unit; brick = 3 plates = 1.2)
+const G = 0.012;         // gap between neighbours, gives the seam between bricks
+const MAXY = 75;         // height limit in plates
+const $ = id => document.getElementById(id);
+
+const COLORS = [
+  {id:'red',name:'красный',hex:0xC91A09},{id:'orange',name:'оранжевый',hex:0xFE8A18},{id:'yellow',name:'жёлтый',hex:0xF2CD37},
+  {id:'lime',name:'салатовый',hex:0xA5CA18},{id:'green',name:'зелёный',hex:0x237841},{id:'teal',name:'бирюзовый',hex:0x008F9B},
+  {id:'mblue',name:'голубой',hex:0x5A93DB},{id:'blue',name:'синий',hex:0x0055BF},{id:'purple',name:'фиолетовый',hex:0x81007B},
+  {id:'pink',name:'розовый',hex:0xE4ADC8},{id:'tan',name:'бежевый',hex:0xE4CD9E},{id:'brown',name:'коричневый',hex:0x582A12},
+  {id:'white',name:'белый',hex:0xF4F4F4},{id:'lgray',name:'светло-серый',hex:0xA0A5A9},{id:'dgray',name:'тёмно-серый',hex:0x6C6E68},
+  {id:'black',name:'чёрный',hex:0x1B2A34},
+  {id:'tblue',name:'прозрачный голубой',hex:0x7FC8F0,trans:true},{id:'tred',name:'прозрачный красный',hex:0xE0301E,trans:true},
+  {id:'tyellow',name:'прозрачный жёлтый',hex:0xF5D000,trans:true}
+];
+const COLOR = Object.fromEntries(COLORS.map(c => [c.id, c]));
+const CATS = [['brick','Кубики'],['plate','Пластины'],['roof','Крыша'],['round','Круглые'],['special','Особые']];
+
+/* ====================== piece catalogue ====================== */
+// w = studs along X, d = studs along Z (at rotation 0), h = height in plates
+const PIECES = [];
+function box(id, name, cat, w, d, h){ PIECES.push({id,name,cat,w,d,h,box:true}); }
+box('b11','Кубик 1×1','brick',1,1,3); box('b12','Кубик 1×2','brick',2,1,3); box('b13','Кубик 1×3','brick',3,1,3);
+box('b14','Кубик 1×4','brick',4,1,3); box('b16','Кубик 1×6','brick',6,1,3); box('b22','Кубик 2×2','brick',2,2,3);
+box('b23','Кубик 2×3','brick',3,2,3); box('b24','Кубик 2×4','brick',4,2,3); box('b26','Кубик 2×6','brick',6,2,3);
+box('p12','Пластина 1×2','plate',2,1,1); box('p14','Пластина 1×4','plate',4,1,1); box('p22','Пластина 2×2','plate',2,2,1);
+box('p24','Пластина 2×4','plate',4,2,1); box('p26','Пластина 2×6','plate',6,2,1); box('p44','Пластина 4×4','plate',4,4,1);
+box('p46','Пластина 4×6','plate',6,4,1);
+PIECES.push({id:'s1',name:'Скат 1×2',cat:'roof',w:1,d:2,h:3,slope:true},{id:'s2',name:'Скат 2×2',cat:'roof',w:2,d:2,h:3,slope:true},
+  {id:'s4',name:'Скат 2×4',cat:'roof',w:4,d:2,h:3,slope:true},
+  {id:'cone2',name:'Конус 2×2',cat:'roof',w:2,d:2,h:6,noStud:true},
+  {id:'r1',name:'Круглый 1×1',cat:'round',w:1,d:1,h:3},{id:'r2',name:'Круглый 2×2',cat:'round',w:2,d:2,h:3},
+  {id:'cone',name:'Конус 1×1',cat:'round',w:1,d:1,h:3},{id:'rp1',name:'Кнопка 1×1',cat:'round',w:1,d:1,h:1},
+  {id:'win',name:'Окно',cat:'special',w:2,d:1,h:6},{id:'door',name:'Дверь',cat:'special',w:2,d:1,h:9},
+  {id:'eye',name:'Глаз',cat:'special',w:1,d:1,h:3},{id:'axle',name:'Колёса',cat:'special',w:2,d:4,h:5});
+const DEF = Object.fromEntries(PIECES.map(p => [p.id, p]));
+for (const p of PIECES){
+  p.cells = [];
+  for (let a=0;a<p.w;a++) for (let b=0;b<p.d;b++){
+    if (p.slope) p.cells.push({a,b,y0:0,y1:p.h,stud:b===0,tag:b===0?'H':'L'});
+    else if (p.id==='axle'){ const wheel = b===0||b===3; p.cells.push({a,b,y0:0,y1:wheel?5:3,stud:!wheel,tag:wheel?'W':'C'}); }
+    else p.cells.push({a,b,y0:0,y1:p.h,stud:!p.noStud,tag:''});
+  }
+}
+
+/* cells a piece occupies in the world grid */
+function cellsFor(type, x, y, z, rot, color){
+  const d = DEF[type], W = rot%2 ? d.d : d.w, D = rot%2 ? d.w : d.d, out = [];
+  for (const c of d.cells){
+    const cx = c.a - d.w/2 + .5, cz = c.b - d.d/2 + .5; let rx, rz;
+    if (rot===0){rx=cx;rz=cz} else if (rot===1){rx=cz;rz=-cx} else if (rot===2){rx=-cx;rz=-cz} else {rx=-cz;rz=cx}
+    const i = Math.round(rx + W/2 - .5), k = Math.round(rz + D/2 - .5);
+    for (let ly=c.y0; ly<c.y1; ly++)
+      out.push({x:x+i, y:y+ly, z:z+k, ly, stud:c.stud && ly===c.y1-1, kind:d.box?'b':d.slope?'s':type, tag:c.tag, dir:d.slope?rot:0, color});
+  }
+  return out;
+}
+// what a cell "looks like", used to compare a build with the sample; k = quarter turns of the whole build
+function cellVal(c, k){
+  if (c.kind==='b') return c.color+'|b';
+  if (c.kind==='s') return c.color+'|s'+c.tag+((c.dir+k)%4)+':'+c.ly;
+  return c.color+'|'+c.kind+c.tag+':'+c.ly;
+}
+const ckey = (x,y,z) => (y*64 + z)*64 + x;
+
+/* ====================== models for "build by sample" ====================== */
+// entries: [type, color, x, yInPlates, z, rot]
+function wallRow(out, color, x0, z0, len, axis, y, skip){
+  skip = skip || []; let i = 0;
+  const blocked = j => skip.some(s => j>=s[0] && j<s[1]);
+  while (i < len){
+    if (blocked(i)){ i++; continue; }
+    let run = 0; while (i+run < len && !blocked(i+run)) run++;
+    const n = [6,4,3,2,1].find(v => v <= run);
+    out.push(['b1'+n, color, axis==='x'?x0+i:x0, y, axis==='x'?z0:z0+i, axis==='x'?0:1]); i += n;
+  }
+}
+const MODELS = {
+  tower(){ return [['p44','green',0,0,0],['b22','red',1,1,1],['b22','yellow',1,4,1],['b22','blue',1,7,1],['b22','red',1,10,1],['r2','white',1,13,1]]; },
+  tree(){ return [['r2','brown',1,0,1],['r2','brown',1,3,1],['p44','green',0,6,0],['b24','green',0,7,0],['b24','green',0,7,2],
+    ['b22','green',1,10,1],['rp1','red',0,10,0],['rp1','red',3,10,3],['rp1','red',0,10,3],['r2','lime',1,13,1]]; },
+  house(){ const o=[], c='yellow';
+    for (let r=0;r<3;r++){ const y=r*3;
+      wallRow(o,c,0,0,6,'x',y);
+      wallRow(o,c,0,1,2,'z',y); wallRow(o,c,5,1,2,'z',y);
+      wallRow(o,c,0,3,6,'x',y, r===0 ? [[1,3]] : [[1,3],[3,5]]);
+    }
+    o.push(['door','brown',1,0,3,0],['win','white',3,3,3,0]);
+    o.push(['s4','red',0,9,2,0],['s2','red',4,9,2,0],['s4','red',0,9,0,2],['s2','red',4,9,0,2]);
+    return o; },
+  dog(){ const b='brown'; return [['b11',b,0,0,0],['b11',b,0,0,1],['b11',b,3,0,0],['b11',b,3,0,1],['b24',b,0,3,0],
+    ['s2',b,0,6,0,1],['b22',b,2,6,0],['p24',b,2,9,0],['b12',b,2,10,0,1],['eye',b,3,10,0],['eye',b,3,10,1],
+    ['p22','tan',4,10,0],['p22','tan',4,11,0],['p12','black',5,12,0,1],['b11','black',2,13,0],['b11','black',2,13,1]]; },
+  rocket(){ return [['p46','lgray',0,0,0],['p26','lgray',0,0,4],['r2','black',2,1,2],
+    ['s2','red',2,1,4,0],['s2','red',2,1,0,2],['s2','red',4,1,2,1],['s2','red',0,1,2,3],
+    ['r2','white',2,4,2],['r2','white',2,7,2],['r2','red',2,10,2],['r2','white',2,13,2],['r2','white',2,16,2],['cone2','red',2,19,2]]; },
+  car(){ return [['axle','black',1,0,0],['axle','black',5,0,0],['p26','dgray',1,3,1],['p26','dgray',1,4,1],['p46','red',1,5,0],
+    ['b24','red',1,6,0,1],['b24','red',3,6,0,1],['b24','red',5,6,0,1],
+    ['s4','tblue',4,9,0,1],['s4','tblue',1,9,0,3],['b14','red',3,9,0,1],
+    ['p24','white',2,12,0,1],['p14','white',4,12,0,1],['rp1','tyellow',6,9,0],['rp1','tyellow',6,9,3]]; },
+  boat(){ return [['p46','red',1,0,0],['b14','white',1,1,0,1],['b24','white',2,1,0],['b24','white',2,1,2],['s4','white',6,1,0,1],
+    ['b22','blue',2,4,1],['b22','blue',4,4,1],['rp1','tyellow',1,4,0],['rp1','tyellow',1,4,3],['p24','white',2,7,1],
+    ['win','white',5,8,1,1],['b12','white',4,8,1,1],['b12','white',4,11,1,1],['p22','red',4,14,1],
+    ['r1','red',2,8,1],['r1','red',2,11,1],['rp1','black',2,14,1]]; },
+  robot(){ return [['b12','dgray',0,0,0,1],['b12','dgray',3,0,0,1],['b12','dgray',0,3,0,1],['b12','dgray',3,3,0,1],
+    ['p24','lgray',0,6,0],['b24','blue',0,7,0],['b24','blue',0,10,0],['p26','lgray',-1,13,0],
+    ['b12','lgray',-1,14,0,1],['b12','lgray',4,14,0,1],['r1','red',-1,17,1],['r1','red',4,17,1],
+    ['b12','white',1,14,0],['eye','white',1,14,1],['eye','white',2,14,1],['b22','white',1,17,0],['p22','lgray',1,20,0],
+    ['r1','lgray',1,21,0],['rp1','red',1,24,0]]; },
+  castle(){ const o=[];
+    for (const tx of [0,10]){
+      for (let r=0;r<4;r++){ const y=r*3;
+        if (r%2===0) o.push(['b24','lgray',tx,y,0],['b24','lgray',tx,y,2]);
+        else o.push(['b24','lgray',tx,y,0,1],['b24','lgray',tx+2,y,0,1]);
+      }
+      o.push(['p44','dgray',tx,12,0],['cone2','red',tx+1,13,1]);
+    }
+    for (let r=0;r<3;r++) o.push(['b22','lgray',4,r*3,1],['b22','lgray',8,r*3,1]);
+    o.push(['door','brown',6,0,2],['b26','lgray',4,9,1],['b11','lgray',4,12,2],['b12','lgray',6,12,2],['b11','lgray',9,12,2]);
+    return o; },
+  villa(){ const o=[];
+    for (let r=0;r<3;r++){ const y=r*3;
+      wallRow(o,'white',0,0,8,'x',y, r ? [[3,5]] : []);
+      wallRow(o,'white',0,1,4,'z',y); wallRow(o,'white',7,1,4,'z',y);
+      wallRow(o,'white',0,5,8,'x',y, r ? [[1,3],[4,6]] : [[1,3]]);
+    }
+    o.push(['door','brown',1,0,5],['win','blue',4,3,5],['win','blue',3,3,0]);
+    o.push(['p44','lgray',0,9,0],['p44','lgray',4,9,0],['p24','lgray',0,9,4],['p24','lgray',4,9,4]);
+    for (let r=0;r<3;r++){ const y=10+r*3;
+      wallRow(o,'mblue',0,0,8,'x',y);
+      wallRow(o,'mblue',0,1,4,'z',y); wallRow(o,'mblue',7,1,4,'z',y);
+      wallRow(o,'mblue',0,5,8,'x',y, r ? [[1,3],[5,7]] : []);
+    }
+    o.push(['win','white',1,13,5],['win','white',5,13,5]);
+    o.push(['s4','red',0,19,4,0],['s4','red',4,19,4,0],['s4','red',0,19,0,2],['s4','red',4,19,0,2],['b24','red',0,19,2],['b24','red',4,19,2]);
+    o.push(['s4','red',0,22,3,0],['s4','red',4,22,3,0],['s4','red',0,22,1,2],['s4','red',4,22,1,2]);
+    o.push(['b11','dgray',6,25,2],['b11','dgray',6,28,2]);
+    return o; }
+};
+const TIERS = [{name:'Новичок',need:0},{name:'Строитель',need:2},{name:'Мастер',need:6}];
+const LEVELS = [
+  ['tower','Башенка',0],['tree','Яблоня',0],['house','Домик',0],
+  ['dog','Собака',1],['rocket','Ракета',1],['car','Машина',1],['boat','Кораблик',1],
+  ['robot','Робот',2],['castle','Замок',2],['villa','Вилла',2]
+].map(([id,name,tier]) => {
+  let ps = MODELS[id]().map(p => [p[0],p[1],p[2],p[3],p[4],p[5]||0]);
+  const all = ps.flatMap(p => cellsFor(p[0],p[2],p[3],p[4],p[5],p[1]));
+  const mx = Math.min(...all.map(c=>c.x)), mz = Math.min(...all.map(c=>c.z));
+  ps = ps.map(p => [p[0],p[1],p[2]-mx,p[3],p[4]-mz,p[5]]);
+  ps = ps.map((p,i)=>[p,i]).sort((a,b)=>a[0][3]-b[0][3]||a[1]-b[1]).map(a=>a[0]);
+  return {id,name,tier,pieces:ps, w:Math.max(...all.map(c=>c.x))-mx+1, d:Math.max(...all.map(c=>c.z))-mz+1};
+});
+
+/* ====================== save data ====================== */
+const KEY = 'kubikgrad.v1';
+let save = {stars:{}, free:[], freeBuild:null, builds:[], sound:true, music:true};
+try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch(e){}
+function persist(){ try { localStorage.setItem(KEY, JSON.stringify(save)); } catch(e){} }
+const totalStars = () => Object.values(save.stars).reduce((a,b)=>a+b,0);
+if (!Array.isArray(save.builds)) save.builds = [];
+const cleanPieces = list => (Array.isArray(list) ? list : []).filter(p => Array.isArray(p) && DEF[p[0]] && COLOR[p[1]] && p.length >= 5).map(p => [p[0],p[1],p[2]|0,p[3]|0,p[4]|0,(p[5]|0)&3]);
+
+/* saved builds also go to the artifact's database, so they follow the signed-in owner to another device */
+let db = null;
+function pushRemote(b){
+  if (!db) return;
+  db.doc('builds/'+b.id).set({name:b.name, pieces:JSON.stringify(b.pieces), updated:b.updated}).then(() => { b.synced = true; persist(); }).catch(() => {});
+}
+async function initDb(){
+  try { db = window.claude && window.claude.use ? await window.claude.use('db') : null; } catch(e){ db = null; }
+  if (!db) return;
+  try {
+    const snap = await Promise.race([db.collection('builds').get(), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 10000))]);
+    const remote = new Map();
+    for (const d of snap.docs){ const v = d.data(); if (!v) continue; let pieces; try { pieces = cleanPieces(JSON.parse(v.pieces)); } catch(e){ continue; }
+      remote.set(d.id, {id:d.id, name:String(v.name || 'Постройка').slice(0,30), pieces, updated:+v.updated || 0, synced:true}); }
+    const fresh = !snap.metadata.fromCache, out = [], seen = new Set();
+    for (const b of save.builds){ const r = remote.get(b.id); seen.add(b.id);
+      if (r){ if (b.updated > r.updated){ out.push(b); pushRemote(b); } else out.push(r); }
+      else if (b.synced){ if (!fresh) out.push(b); }          // removed on another device
+      else { out.push(b); if (fresh) pushRemote(b); } }
+    for (const [id, r] of remote) if (!seen.has(id)) out.push(r);
+    save.builds = out; persist(); refreshBuildsUi();
+  } catch(e){}
+}
+
+/* ====================== three.js scene ====================== */
+const canvas = $('stage');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio||1, 2));
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const lin = hex => new THREE.Color(hex).convertSRGBToLinear();
+const BG = lin(0x17307a);
+
+// small studio environment so the plastic gets soft reflections
+const envTex = (() => {
+  const s = new THREE.Scene();
+  s.add(new THREE.Mesh(new THREE.BoxGeometry(20,20,20), new THREE.MeshBasicMaterial({color:new THREE.Color(.3,.35,.48), side:THREE.BackSide})));
+  const panel = (x,y,z,w,h,i) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w,h), new THREE.MeshBasicMaterial({color:new THREE.Color(i,i,i), side:THREE.DoubleSide})); m.position.set(x,y,z); m.lookAt(0,0,0); s.add(m); };
+  panel(0,9,0,10,10,2.2); panel(8,3,6,5,7,2.4); panel(-8,4,-4,5,7,1.2);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(20,20), new THREE.MeshBasicMaterial({color:new THREE.Color(.12,.18,.4)})); floor.rotation.x=-Math.PI/2; floor.position.y=-9.9; s.add(floor);
+  const pm = new THREE.PMREMGenerator(renderer); const t = pm.fromScene(s, 0.04).texture; pm.dispose(); return t;
+})();
+
+function addLights(scene, shadows){
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x4a5a9a, 0.3));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.05); sun.position.set(14, 30, 18); scene.add(sun);
+  if (shadows){
+    sun.castShadow = true; sun.shadow.mapSize.set(2048,2048);
+    const c = sun.shadow.camera; c.left=-24; c.right=24; c.top=24; c.bottom=-24; c.near=1; c.far=90;
+    sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
+  }
+  scene.environment = envTex;
+}
+const scene = new THREE.Scene(); scene.background = BG; scene.fog = new THREE.Fog(BG, 70, 190);
+addLights(scene, true);
+const camera = new THREE.PerspectiveCamera(38, 1, 0.5, 400);
+const cam = {az:0.65, pol:1.02, r:38, ty:2.5};
+function placeCamera(){
+  cam.pol = Math.min(1.5, Math.max(0.12, cam.pol)); cam.r = Math.min(80, Math.max(9, cam.r));
+  const s = Math.sin(cam.pol);
+  camera.position.set(cam.r*s*Math.sin(cam.az), cam.ty + cam.r*Math.cos(cam.pol), cam.r*s*Math.cos(cam.az));
+  camera.lookAt(0, cam.ty, 0);
+}
+
+/* ---------- materials ---------- */
+const mats = {};
+function stdMat(hex, o){ return new THREE.MeshStandardMaterial(Object.assign({color:lin(hex), roughness:.3, metalness:0, envMapIntensity:.75}, o||{})); }
+function matFor(role, colorId){
+  const k = role==='main'||role==='leaf' ? role+colorId : role;
+  if (mats[k]) return mats[k];
+  const c = COLOR[colorId];
+  if (role==='main') return mats[k] = c.trans ? stdMat(c.hex,{transparent:true,opacity:.62,roughness:.08,envMapIntensity:1.2}) : stdMat(c.hex);
+  if (role==='leaf'){ const m = stdMat(c.hex, c.trans?{transparent:true,opacity:.62}:null); m.color.multiplyScalar(.72); return mats[k] = m; }
+  if (role==='glass') return mats[k] = stdMat(0x9fd8f5,{transparent:true,opacity:.42,roughness:.05,envMapIntensity:1.4});
+  if (role==='black') return mats[k] = stdMat(0x15181c,{roughness:.6});
+  if (role==='grey') return mats[k] = stdMat(0xb9bec4);
+  if (role==='white') return mats[k] = stdMat(0xffffff);
+  if (role==='knob') return mats[k] = stdMat(0xf2cd37,{roughness:.2});
+  return mats[k] = stdMat(0x101010);
+}
+function ghostMat(hex, opacity){ return new THREE.MeshStandardMaterial({color:lin(hex), transparent:true, opacity, depthWrite:false, roughness:.4, envMapIntensity:.4}); }
+
+/* ---------- geometry ---------- */
+function merge(list){
+  const pos=[], nor=[];
+  for (let g of list){ if (g.index) g = g.toNonIndexed(); pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos,3)); out.setAttribute('normal', new THREE.Float32BufferAttribute(nor,3));
+  return out;
+}
+function rrShape(w, d, r){
+  const s = new THREE.Shape(), x=-w/2, y=-d/2;
+  s.moveTo(x+r,y); s.lineTo(x+w-r,y); s.quadraticCurveTo(x+w,y,x+w,y+r); s.lineTo(x+w,y+d-r); s.quadraticCurveTo(x+w,y+d,x+w-r,y+d);
+  s.lineTo(x+r,y+d); s.quadraticCurveTo(x,y+d,x,y+d-r); s.lineTo(x,y+r); s.quadraticCurveTo(x,y,x+r,y); return s;
+}
+function bodyGeo(w, d, h){   // brick body with softened edges, base at y=0
+  const bv = 0.025;
+  const g = new THREE.ExtrudeGeometry(rrShape(w-2*G-2*bv, d-2*G-2*bv, 0.02), {depth:h-2*bv, bevelEnabled:true, bevelThickness:bv, bevelSize:bv, bevelSegments:2, curveSegments:3});
+  g.rotateX(-Math.PI/2); g.translate(0, bv, 0); return g;
+}
+function cyl(rt, rb, h, y, seg){ const g = new THREE.CylinderGeometry(rt, rb, h, seg||24); g.translate(0, y+h/2, 0); return g; }
+function studGeo(x, y, z){ const a = cyl(.3,.3,.17,0,20), b = cyl(.27,.3,.03,.17,20); a.translate(x,y,z); b.translate(x,y,z); return [a,b]; }
+function roundBody(R, h){ return [cyl(R,R-.025,.025,0), cyl(R,R,h-.05,.025), cyl(R-.025,R,.025,h-.025)]; }
+function bx(w,h,d,x,y,z){ const g = new THREE.BoxGeometry(w,h,d); g.translate(x,y,z); return g; }
+function slopeGeo(w){
+  const e = .015, H = 1.2, lip = .38, s = new THREE.Shape();
+  s.moveTo(G+e, e); s.lineTo(2-G-e, e); s.lineTo(2-G-e, lip); s.lineTo(1.0, H-e); s.lineTo(G+e, H-e); s.lineTo(G+e, e);
+  const g = new THREE.ExtrudeGeometry(s, {depth:w-2*G-2*e, bevelEnabled:true, bevelThickness:e, bevelSize:e, bevelSegments:1});
+  g.rotateY(-Math.PI/2); g.translate(w/2-G-e, 0, -1); return g;
+}
+const partCache = {};
+function partsOf(type){
+  if (partCache[type]) return partCache[type];
+  const d = DEF[type], H = d.h*PH, P = [];
+  const studsAt = (y, filter) => d.cells.filter(c => c.stud && (!filter || filter(c))).flatMap(c => studGeo(c.a-d.w/2+.5, y, c.b-d.d/2+.5));
+  if (d.box) P.push(['main', merge([bodyGeo(d.w,d.d,H), ...studsAt(H)])]);
+  else if (d.slope) P.push(['main', merge([slopeGeo(d.w), ...studsAt(H)])]);
+  else if (type==='r1') P.push(['main', merge([...roundBody(.48,H), ...studsAt(H)])]);
+  else if (type==='r2') P.push(['main', merge([...roundBody(.98,H), ...studsAt(H)])]);
+  else if (type==='rp1') P.push(['main', merge([...roundBody(.48,H), ...studsAt(H)])]);
+  else if (type==='cone') P.push(['main', merge([cyl(.48,.48,.15,0), cyl(.3,.48,H-.15,.15), ...studsAt(H)])]);
+  else if (type==='cone2') P.push(['main', merge([cyl(.97,.97,.2,0,32), cyl(.3,.97,H-.2,.2,32), ...studGeo(0,H,0)])]);
+  else if (type==='win' || type==='door'){
+    const W = 2-2*G, D = 1-2*G, t = .18, frame = [bx(t,H,D,-W/2+t/2,H/2,0), bx(t,H,D,W/2-t/2,H/2,0), bx(W,t,D,0,H-t/2,0)];
+    if (type==='win'){
+      frame.push(bx(W,t,D,0,t/2,0), bx(.07,H-2*t,.1,0,H/2,0), bx(W-2*t,.07,.1,0,H/2,0));
+      P.push(['glass', bx(W-2*t, H-2*t, .06, 0, H/2, 0)]);
+    } else {
+      frame.push(bx(W,.08,D,0,.04,0));
+      P.push(['leaf', bx(W-2*t, H-t-.08, .14, 0, (H-t+.08)/2, 0)]);
+      const k1 = new THREE.SphereGeometry(.085,12,10), k2 = k1.clone(); k1.translate(.5,1.6,.12); k2.translate(.5,1.6,-.12);
+      P.push(['knob', merge([k1,k2])]);
+    }
+    P.push(['main', merge([...frame, ...studsAt(H)])]);
+  } else if (type==='eye'){
+    P.push(['main', merge([bodyGeo(1,1,H), ...studsAt(H)])]);
+    const z = .5-G+.004, mk = (r, zz) => { const a = new THREE.CircleGeometry(r,24), b = new THREE.CircleGeometry(r,24); a.translate(0,.62,zz); b.rotateY(Math.PI); b.translate(0,.62,-zz); return merge([a,b]); };
+    P.push(['white', mk(.3, z)], ['pupil', mk(.14, z+.004)]);
+  } else if (type==='axle'){
+    const block = bodyGeo(2,2,.75); block.translate(0,.45,0);
+    P.push(['main', merge([block, ...studsAt(1.2)])]);
+    const side = geo => { geo.rotateX(Math.PI/2); return geo; };
+    const tires = [], hubs = [];
+    for (const z of [-1.5, 1.5]){
+      for (const g of [cyl(.9,.9,.56,-.28,32), cyl(.8,.9,.1,.28,32), cyl(.9,.8,.1,-.38,32)]){ side(g); g.translate(0,.9,z); tires.push(g); }
+      const h = side(cyl(.42,.42,.84,-.42,20)); h.translate(0,.9,z); hubs.push(h);
+    }
+    const rod = side(cyl(.12,.12,3.2,-1.6,12)); rod.translate(0,.9,0); hubs.push(rod);
+    P.push(['black', merge(tires)], ['grey', merge(hubs)]);
+  }
+  return partCache[type] = P;
+}
+function buildPiece(type, colorId, overrideMat){
+  const g = new THREE.Group();
+  for (const [role, geo] of partsOf(type)){
+    const m = new THREE.Mesh(geo, overrideMat || matFor(role, colorId));
+    if (!overrideMat){ m.castShadow = true; m.receiveShadow = true; }
+    g.add(m);
+  }
+  return g;
+}
+function positionPiece(obj, type, x, y, z, rot){
+  const d = DEF[type], W = rot%2 ? d.d : d.w, D = rot%2 ? d.w : d.d;
+  obj.position.set(x + W/2 - N/2, y*PH, z + D/2 - N/2); obj.rotation.y = rot*Math.PI/2;
+}
+function modelGroup(pieces, ox, oz){
+  const g = new THREE.Group();
+  for (const [t,c,x,y,z,r] of pieces){ const o = buildPiece(t,c); positionPiece(o,t,x+(ox||0),y,z+(oz||0),r); g.add(o); }
+  return g;
+}
+
+/* ---------- table and baseplate ---------- */
+const table = new THREE.Mesh(new THREE.PlaneGeometry(500,500), new THREE.MeshStandardMaterial({color:lin(0x1c3a8f), roughness:.9, metalness:0, envMapIntensity:.15}));
+table.rotation.x = -Math.PI/2; table.position.y = -.32; table.receiveShadow = true; scene.add(table);
+const plateMat = stdMat(0x3f9a45, {roughness:.38});
+const plate = new THREE.Mesh(bodyGeo(N, N, .3), plateMat); plate.position.y = -.3; plate.receiveShadow = true; scene.add(plate);
+{ const sg = merge(studGeo(0,0,0)), inst = new THREE.InstancedMesh(sg, plateMat, N*N), m = new THREE.Matrix4(); let i = 0;
+  for (let x=0;x<N;x++) for (let z=0;z<N;z++){ m.makeTranslation(x-N/2+.5, 0, z-N/2+.5); inst.setMatrixAt(i++, m); }
+  inst.receiveShadow = true; scene.add(inst); }
+const world = new THREE.Group(); scene.add(world);        // placed pieces
+const hints = new THREE.Group(); scene.add(hints);        // target ghosts
+const cursor = new THREE.Group(); scene.add(cursor);      // piece under the pointer
+
+/* ---------- thumbnails ---------- */
+const thumbScene = new THREE.Scene(); addLights(thumbScene, false);
+const thumbCam = new THREE.PerspectiveCamera(28, 1, .1, 500);
+const rts = {};
+function fitCamera(camObj, obj, dir, fovDeg){
+  const sph = new THREE.Box3().setFromObject(obj).getBoundingSphere(new THREE.Sphere());
+  const dist = sph.radius / Math.sin(fovDeg*Math.PI/360) * 1.04;
+  camObj.position.copy(sph.center).addScaledVector(dir, dist); camObj.lookAt(sph.center);
+  camObj.near = Math.max(.1, dist - sph.radius*2); camObj.far = dist + sph.radius*2; camObj.updateProjectionMatrix();
+  return {center:sph.center, dist};
+}
+const THUMB_DIR = new THREE.Vector3(.75,.62,1).normalize();
+function snapshot(obj, size){
+  const px = size*2, rt = rts[px] || (rts[px] = new THREE.WebGLRenderTarget(px, px));
+  rt.texture.encoding = THREE.sRGBEncoding;
+  thumbScene.add(obj); fitCamera(thumbCam, obj, THUMB_DIR, 28);
+  renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(thumbScene, thumbCam);
+  const buf = new Uint8Array(px*px*4); renderer.readRenderTargetPixels(rt, 0, 0, px, px, buf); renderer.setRenderTarget(null);
+  thumbScene.remove(obj);
+  const c = document.createElement('canvas'); c.width = c.height = px; const ctx = c.getContext('2d'), img = ctx.createImageData(px, px);
+  for (let y=0;y<px;y++) img.data.set(buf.subarray((px-1-y)*px*4, (px-y)*px*4), y*px*4);
+  ctx.putImageData(img, 0, 0);
+  const o = document.createElement('canvas'); o.width = o.height = size; o.getContext('2d').drawImage(c, 0, 0, size, size);
+  return o.toDataURL();
+}
+
+/* ---------- sample preview (drawn into a corner of the same canvas) ---------- */
+const pvScene = new THREE.Scene(); pvScene.background = lin(0xdfe7fb); addLights(pvScene, false);
+const pvCam = new THREE.PerspectiveCamera(30, 1, .1, 500);
+let pvModel = null, pvFit = null, pvAz = .6;
+function setPreview(level){
+  if (pvModel) pvScene.remove(pvModel); pvModel = null;
+  if (!level) return;
+  pvModel = modelGroup(level.pieces, Math.floor((N-level.w)/2), Math.floor((N-level.d)/2)); pvScene.add(pvModel);
+  pvFit = fitCamera(pvCam, pvModel, THUMB_DIR, 30);
+}
+
+/* ====================== game state ====================== */
+const S = {screen:'home', mode:null, level:null, pieces:[], occ:new Map(), undo:[], sel:{type:'b24', color:'red', rot:0}, tool:'build',
+  targets:[], remaining:null, cat:'brick', allowTypes:null, allowColors:null};
+let nextId = 1;
+
+function fits(cells){
+  for (const c of cells){ if (c.x<0||c.z<0||c.x>=N||c.z>=N||c.y<0||c.y>=MAXY) return false; if (S.occ.has(ckey(c.x,c.y,c.z))) return false; }
+  return true;
+}
+function supported(cells){
+  for (const c of cells){ if (c.ly!==0) continue; if (c.y===0) return true; const b = S.occ.get(ckey(c.x,c.y-1,c.z)); if (b && b.stud) return true; }
+  return false;
+}
+function addPiece(type, color, x, y, z, rot, opts){
+  const cells = cellsFor(type, x, y, z, rot, color);
+  if (!fits(cells)) return null;
+  const p = {id:nextId++, type, color, x, y, z, rot, cells, t:-1};
+  p.obj = buildPiece(type, color); positionPiece(p.obj, type, x, y, z, rot); p.obj.userData.piece = p; world.add(p.obj);
+  for (const c of cells) S.occ.set(ckey(c.x,c.y,c.z), {p, stud:c.stud});
+  S.pieces.push(p);
+  if (opts && opts.pop){ p.obj.scale.setScalar(.7); p.pop = performance.now(); }
+  return p;
+}
+function removePiece(p){
+  for (const c of p.cells) S.occ.delete(ckey(c.x,c.y,c.z));
+  world.remove(p.obj); S.pieces.splice(S.pieces.indexOf(p), 1);
+  if (p.t >= 0 && S.remaining) S.remaining.add(p.t);
+}
+function clearBuild(){ for (const p of S.pieces.slice()) removePiece(p); S.undo.length = 0; }
+const serialize = () => S.pieces.map(p => [p.type,p.color,p.x,p.y,p.z,p.rot]);
+
+/* where does the selected piece land for a given ray hit */
+function findSpot(type, rot, hit){
+  const d = DEF[type], W = rot%2 ? d.d : d.w, D = rot%2 ? d.w : d.d;
+  const top = hit.normal.y > .5, q = hit.point.clone().addScaledVector(hit.normal, top ? 0 : .02);
+  let x = Math.floor(q.x + N/2) - Math.floor((W-1)/2), z = Math.floor(q.z + N/2) - Math.floor((D-1)/2);
+  x = Math.max(0, Math.min(N-W, x)); z = Math.max(0, Math.min(N-D, z));
+  let y = Math.max(0, Math.floor(q.y/PH + (top ? .25 : -.02)));
+  const at = yy => cellsFor(type, x, yy, z, rot, S.sel.color);
+  while (y > 0 && !supported(at(y)) && fits(at(y-1))) y--;
+  while (y < MAXY && !fits(at(y))) y++;
+  const cells = at(y);
+  return {x, y, z, ok: fits(cells) && supported(cells), cells};
+}
+
+/* ---------- comparing with the sample ---------- */
+const pieceKey = (type, cells) => type + '|' + cells.map(c => c.x+','+c.y+','+c.z+','+cellVal(c,0)).sort().join(';');
+function targetCells(){ return S.targets.flatMap(t => t.cells.map(c => Object.assign({t:t.i}, c))); }
+// best alignment of the player's build with the sample: returns matches and which pieces are wrong / missing
+function compare(){
+  const T = targetCells(), P = S.pieces.flatMap(p => p.cells.map(c => Object.assign({p}, c)));
+  const free = S.mode === 'pic';
+  let best = {score:-1};
+  for (let k=0; k<(free?4:1); k++){
+    const byVal = new Map();
+    for (const c of T){ const v = c.y+'/'+cellVal(c,0); (byVal.get(v) || byVal.set(v,[]).get(v)).push(c); }
+    const rot = c => k===0 ? [c.x,c.z] : k===1 ? [c.z,-c.x] : k===2 ? [-c.x,-c.z] : [-c.z,c.x];
+    const votes = new Map(); let top = {n:0, dx:0, dz:0};
+    if (free){
+      for (const c of P){ const [rx,rz] = rot(c); for (const t of (byVal.get(c.y+'/'+cellVal(c,k)) || [])){
+        const key = (t.x-rx)+','+(t.z-rz), n = (votes.get(key)||0)+1; votes.set(key,n); if (n > top.n) top = {n, dx:t.x-rx, dz:t.z-rz}; } }
+    }
+    const tm = new Map(T.map(c => [ckey(c.x+40,c.y,c.z+40)*1, c]));
+    const okT = new Set(), badP = new Set(); let score = 0;
+    for (const c of P){ const [rx,rz] = rot(c); const t = tm.get(ckey(rx+top.dx+40, c.y, rz+top.dz+40));
+      if (t && cellVal(t,0) === cellVal(c,k)){ score++; okT.add(t); } else badP.add(c.p); }
+    if (score > best.score){
+      const missT = new Set(T.filter(c => !okT.has(c)).map(c => c.t));
+      best = {score, total:T.length, mine:P.length, badP, missing:missT.size};
+    }
+  }
+  best.win = best.score === best.total && best.mine === best.total;
+  return best;
+}
+
+/* ====================== UI: palette ====================== */
+function typesShown(){ return PIECES.filter(p => p.cat === S.cat && (!S.allowTypes || S.allowTypes.has(p.id))); }
+function drawCats(){
+  const el = $('cats'); el.innerHTML = '';
+  for (const [id,name] of CATS){
+    if (S.allowTypes && !PIECES.some(p => p.cat===id && S.allowTypes.has(p.id))) continue;
+    const b = document.createElement('button'); b.textContent = name; b.className = id===S.cat ? 'on' : '';
+    b.onclick = () => { S.cat = id; drawCats(); drawPieces(); }; el.appendChild(b);
+  }
+}
+const thumbCache = {};
+function drawPieces(){
+  const el = $('pieces'); el.innerHTML = '';
+  const need = S.mode==='step' && S.targets.length ? stepTarget() : null;
+  for (const p of typesShown()){
+    const k = p.id+S.sel.color, b = document.createElement('button');
+    const img = new Image(); img.alt = ''; img.src = thumbCache[k] || (thumbCache[k] = snapshot(buildPiece(p.id, S.sel.color), 72));
+    b.append(img, p.name.replace('Кубик ','').replace('Пластина ','').replace('Скат ','Скат ').replace('Круглый ','Кругл. '));
+    b.title = p.name; b.className = (p.id===S.sel.type ? 'on ' : '') + (need && need.type===p.id && p.id!==S.sel.type ? 'need' : '');
+    b.onclick = () => { S.sel.type = p.id; setTool('build'); drawPieces(); rebuildCursor(); };
+    el.appendChild(b);
+  }
+}
+function drawColors(){
+  const el = $('colors'); el.innerHTML = '';
+  const need = S.mode==='step' && S.targets.length ? stepTarget() : null;
+  for (const c of COLORS){
+    if (S.allowColors && !S.allowColors.has(c.id)) continue;
+    const b = document.createElement('button'); b.style.backgroundColor = '#'+c.hex.toString(16).padStart(6,'0');
+    b.title = c.name; b.setAttribute('aria-label', c.name);
+    b.className = (c.trans?'tr ':'') + (c.id===S.sel.color?'on ':'') + (need && need.color===c.id && c.id!==S.sel.color ? 'need' : '');
+    b.onclick = () => { S.sel.color = c.id; drawColors(); drawPieces(); rebuildCursor(); };
+    el.appendChild(b);
+  }
+}
+function drawPalette(){
+  if (S.allowTypes && !S.allowTypes.has(S.sel.type)) S.sel.type = [...S.allowTypes][0];
+  if (S.allowColors && !S.allowColors.has(S.sel.color)) S.sel.color = [...S.allowColors][0];
+  S.cat = DEF[S.sel.type].cat; drawCats(); drawPieces(); drawColors(); rebuildCursor();
+}
+
+/* ====================== cursor piece ====================== */
+const okMat = ghostMat(0xffffff, .55), badMat = ghostMat(0xe3342b, .5), eraseMat = ghostMat(0xe3342b, .6);
+let cursorObj = null, lastSpot = null, hoverPiece = null;
+function rebuildCursor(){
+  cursor.clear(); cursorObj = null; lastSpot = null;
+  if (S.screen !== 'play' || S.tool !== 'build') return;
+  okMat.color.copy(lin(COLOR[S.sel.color].hex));
+  cursorObj = buildPiece(S.sel.type, S.sel.color, okMat); cursorObj.visible = false; cursor.add(cursorObj);
+}
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function pick(e){
+  const r = canvas.getBoundingClientRect(); ndc.set((e.clientX-r.left)/r.width*2-1, -(e.clientY-r.top)/r.height*2+1);
+  ray.setFromCamera(ndc, camera);
+  const hits = ray.intersectObjects([plate, ...world.children], true);
+  if (!hits.length) return null;
+  const h = hits[0]; let o = h.object; while (o && !o.userData.piece && o.parent) o = o.parent;
+  const normal = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld) : new THREE.Vector3(0,1,0);
+  return {point:h.point, normal, piece:(o && o.userData.piece) || null};
+}
+function hover(e){
+  if (S.screen !== 'play') return;
+  const hit = pick(e);
+  if (S.tool === 'erase'){
+    const p = hit && hit.piece;
+    if (p !== hoverPiece){ cursor.clear(); hoverPiece = p;
+      if (p){ const o = buildPiece(p.type, p.color, eraseMat); positionPiece(o, p.type, p.x, p.y, p.z, p.rot); o.scale.setScalar(1.03); cursor.add(o); } }
+    return;
+  }
+  if (!cursorObj) return;
+  if (!hit){ cursorObj.visible = false; lastSpot = null; return; }
+  const s = findSpot(S.sel.type, S.sel.rot, hit); lastSpot = s;
+  positionPiece(cursorObj, S.sel.type, s.x, s.y, s.z, S.sel.rot); cursorObj.visible = true;
+  const m = s.ok ? okMat : badMat; cursorObj.children.forEach(ch => ch.material = m);
+}
+function click(e){
+  if (S.screen !== 'play') return;
+  const hit = pick(e);
+  if (S.tool === 'erase'){
+    if (hit && hit.piece){ const p = hit.piece; removePiece(p); S.undo.push({op:'del', rec:[p.type,p.color,p.x,p.y,p.z,p.rot], t:p.t});
+      sfx('pop'); hoverPiece = null; cursor.clear(); changed(); }
+    return;
+  }
+  if (!hit) return;
+  const s = findSpot(S.sel.type, S.sel.rot, hit);
+  if (!s.ok){ sfx('no'); toast(s.y >= MAXY-1 ? 'Выше строить нельзя.' : 'Здесь детали не на что опереться. Поставь её на шипы.'); return; }
+  let tIdx = -1;
+  if (S.mode === 'step'){
+    const k = pieceKey(S.sel.type, s.cells);
+    for (const i of S.remaining) if (S.targets[i].key === k){ tIdx = i; break; }
+    if (tIdx < 0){ sfx('no'); const t = stepTarget(); toast('Сюда нужна другая деталь: ' + DEF[t.type].name + ', цвет ' + COLOR[t.color].name + '. Ставь её на светящееся место.'); return; }
+  }
+  const p = addPiece(S.sel.type, S.sel.color, s.x, s.y, s.z, S.sel.rot, {pop:true});
+  if (!p) return;
+  if (tIdx >= 0){ p.t = tIdx; S.remaining.delete(tIdx); }
+  S.undo.push({op:'add', p}); sfx('snap'); changed(); hover(e);
+}
+function undo(){
+  const u = S.undo.pop(); if (!u) return;
+  if (u.op === 'add'){ if (S.pieces.includes(u.p)) removePiece(u.p); }
+  else { const p = addPiece(...u.rec); if (p && u.t >= 0 && S.remaining && S.remaining.has(u.t)){ p.t = u.t; S.remaining.delete(u.t); } }
+  sfx('pop'); changed();
+}
+function setTool(t){ S.tool = t; $('tErase').classList.toggle('on', t==='erase'); hoverPiece = null; rebuildCursor(); }
+function rotateSel(){ S.sel.rot = (S.sel.rot+1)%4; if (cursorObj && lastSpot){ cursorObj.visible = false; } sfx('tick'); }
+
+/* ====================== modes ====================== */
+let stepMat = null, stepObj = null, saveTimer = 0;
+function stepTarget(){ let i = Infinity; for (const j of S.remaining) if (j < i) i = j; return S.targets[i]; }
+function refreshHints(){
+  hints.clear(); stepObj = null;
+  if (S.mode === 'step' && S.remaining.size){
+    const t = stepTarget(); stepMat = ghostMat(COLOR[t.color].hex, .5);
+    stepObj = buildPiece(t.type, t.color, stepMat); positionPiece(stepObj, t.type, t.x, t.y, t.z, t.rot); hints.add(stepObj);
+  } else if (S.mode === 'ghost'){
+    for (const t of S.targets){
+      if (t.cells.every(c => S.occ.has(ckey(c.x,c.y,c.z)))) continue;
+      const o = buildPiece(t.type, t.color, t.gm || (t.gm = ghostMat(COLOR[t.color].hex, .26))); positionPiece(o, t.type, t.x, t.y, t.z, t.rot); hints.add(o);
+    }
+  }
+}
+function changed(){
+  if (S.mode === 'free'){
+    $('taskText').textContent = S.pieces.length ? 'Деталей на площадке: ' + S.pieces.length : 'Выбери деталь и цвет слева и щёлкни по площадке.';
+    clearTimeout(saveTimer); saveTimer = setTimeout(saveDraft, 400);
+    return;
+  }
+  refreshHints();
+  if (S.mode === 'step'){
+    const done = S.targets.length - S.remaining.size;
+    if (!S.remaining.size) return win();
+    const t = stepTarget();
+    $('taskText').textContent = 'Шаг ' + (done+1) + ' из ' + S.targets.length + '. Возьми: ' + DEF[t.type].name + ', цвет ' + COLOR[t.color].name + '.';
+    drawPieces(); drawColors();
+  } else {
+    const r = compare();
+    if (r.win) return win();
+    $('taskText').textContent = 'Собрано ' + Math.round(100*r.score/r.total) + '%. ' + (S.mode==='ghost' ? 'Заполни прозрачный контур.' : 'Смотри на образец справа и повтори его.');
+  }
+}
+function startLevel(level, mode, restore){
+  S.level = level; S.mode = mode; clearBuild();
+  const ox = Math.floor((N-level.w)/2), oz = Math.floor((N-level.d)/2);
+  S.targets = level.pieces.map(([type,color,x,y,z,rot], i) => { const cells = cellsFor(type, x+ox, y, z+oz, rot, color);
+    return {i, type, color, x:x+ox, y, z:z+oz, rot, cells, key:pieceKey(type, cells)}; });
+  S.remaining = new Set(S.targets.map(t => t.i));
+  if (mode === 'pic'){ S.allowTypes = null; S.allowColors = null; }
+  else { S.allowTypes = new Set(level.pieces.map(p => p[0])); S.allowColors = new Set(level.pieces.map(p => p[1])); }
+  S.sel.rot = 0;
+  if (mode === 'step'){ const t = S.targets[0]; S.sel.type = t.type; S.sel.color = t.color; }
+  $('taskTitle').textContent = level.name + ' · ' + {step:'по шагам', ghost:'по контуру', pic:'по картинке'}[mode];
+  $('tCheck').hidden = mode === 'step'; $('tSave').hidden = true; $('tClear').textContent = 'Начать заново';
+  setPreview(level); $('preview').hidden = false; $('preview').classList.remove('big');
+  enterPlay();
+  if (restore) for (const r of restore){ const p = addPiece(...r); if (p && mode==='step'){ const k = pieceKey(p.type, p.cells); for (const i of S.remaining) if (S.targets[i].key===k){ p.t=i; S.remaining.delete(i); break; } } }
+  changed();
+  toast(mode==='step' ? 'Ставь детали на светящееся место. Нужная деталь и цвет мигают слева.' : mode==='ghost' ? 'Заполни контур деталями. Камеру можно вращать.' : 'Построй такую же модель, как на образце. Щёлкни по образцу, чтобы увеличить.');
+}
+function freeTitle(){ $('taskTitle').textContent = 'Свободная стройка' + (S.build ? ' · ' + S.build.name : ''); }
+function startFree(restore, build){
+  S.level = null; S.mode = 'free'; clearBuild(); S.targets = []; S.remaining = null; S.allowTypes = null; S.allowColors = null;
+  S.build = build === undefined ? (save.builds.find(b => b.id === save.freeBuild) || null) : build;
+  freeTitle(); $('tCheck').hidden = true; $('tSave').hidden = false; $('tClear').textContent = 'Очистить';
+  setPreview(null); $('preview').hidden = true; hints.clear();
+  enterPlay();
+  for (const r of cleanPieces(restore || save.free)) addPiece(...r);
+  changed();
+  toast(matchMedia('(pointer:coarse)').matches ? 'Нажми на площадку, чтобы поставить деталь. Води пальцем, чтобы повернуть камеру. Двумя пальцами приближай.' : 'Щелчок ставит деталь. Тяни мышью, чтобы повернуть камеру. Колёсико приближает. R поворачивает деталь.');
+}
+function saveDraft(){ if (S.mode !== 'free') return; save.free = serialize(); save.freeBuild = S.build ? S.build.id : null; persist(); }
+function enterPlay(){
+  S.screen = 'play'; $('home').hidden = true; $('levels').hidden = true; $('builds').hidden = true; $('hud').hidden = false; $('modeVeil').hidden = true; $('winVeil').hidden = true;
+  cam.az = .65; cam.pol = 1.02; cam.r = 40; cam.ty = 2.5; setTool('build'); drawPalette();
+}
+function goHome(){
+  S.screen = 'home'; S.mode = null; S.level = null; clearBuild(); hints.clear(); cursor.clear(); setPreview(null);
+  $('hud').hidden = true; $('levels').hidden = true; $('builds').hidden = true; $('home').hidden = false; $('winVeil').hidden = true; S.build = null; refreshBuildsUi();
+  showcase(); cam.pol = 1.08; cam.r = 46; cam.ty = 3.5;
+}
+function showcase(){
+  const put = (id, ox, oz) => { for (const [t,c,x,y,z,r] of LEVELS.find(l => l.id===id).pieces) addPiece(t,c,x+ox,y,z+oz,r); };
+  put('villa',10,9); put('tree',3,12); put('car',11,18); put('dog',21,19); put('rocket',20,4); put('robot',3,20);
+}
+function openLevels(){
+  S.screen = 'levels'; $('toast').classList.add('off'); $('home').hidden = true; $('hud').hidden = true; $('winVeil').hidden = true; $('levels').hidden = false;
+  const list = $('levelList'); list.innerHTML = ''; const total = totalStars();
+  $('starTotal').textContent = '★ ' + total + ' из ' + LEVELS.length*3;
+  TIERS.forEach((tier, ti) => {
+    const open = total >= tier.need, h = document.createElement('div'); h.className = 'tier';
+    h.innerHTML = '<h3>' + tier.name + '</h3><span>' + (open ? '' : 'Откроется, когда соберёшь ' + tier.need + ' ★') + '</span>'; list.appendChild(h);
+    const grid = document.createElement('div'); grid.className = 'cards'; list.appendChild(grid);
+    for (const l of LEVELS.filter(l => l.tier === ti)){
+      const b = document.createElement('button'); b.className = 'btn card' + (open ? '' : ' locked'); const st = save.stars[l.id] || 0;
+      const img = new Image(); img.alt = ''; img.src = l.thumb || (l.thumb = snapshot(modelGroup(l.pieces), 220));
+      b.appendChild(img);
+      b.insertAdjacentHTML('beforeend', '<b>' + l.name + '</b><small>' + l.pieces.length + ' деталей</small><span class="stars"><i>' + '★'.repeat(st) + '</i>' + '☆'.repeat(3-st) + '</span>');
+      b.onclick = () => { pending = l; $('modeTitle').textContent = l.name; $('modeVeil').hidden = false; };
+      grid.appendChild(b);
+    }
+  });
+}
+/* ---------- my builds ---------- */
+const buildThumbs = {};
+function refreshBuildsUi(){
+  $('buildsCount').textContent = save.builds.length ? 'Сохранено проектов: ' + save.builds.length : 'Здесь появятся твои проекты';
+  if (S.screen === 'builds') drawBuilds();
+}
+function openBuilds(){
+  S.screen = 'builds'; $('home').hidden = true; $('hud').hidden = true; $('builds').hidden = false; $('toast').classList.add('off'); drawBuilds();
+}
+function drawBuilds(){
+  const list = $('buildList'); list.innerHTML = '';
+  const nb = document.createElement('button'); nb.className = 'btn card new'; nb.textContent = '+ Новая постройка';
+  nb.onclick = () => { clearBuild(); startFree([], null); }; list.appendChild(nb);
+  for (const b of save.builds.slice().sort((x,y) => y.updated - x.updated)){
+    const card = document.createElement('div'); card.className = 'panel card';
+    const img = new Image(); img.alt = ''; const k = b.id + b.updated;
+    if (b.pieces.length) img.src = buildThumbs[k] || (buildThumbs[k] = snapshot(modelGroup(b.pieces), 220));
+    const name = document.createElement('b'); name.textContent = b.name;
+    const info = document.createElement('small'); info.textContent = b.pieces.length + ' деталей · ' + new Date(b.updated).toLocaleDateString('ru-RU');
+    const row = document.createElement('div'); row.className = 'row';
+    const open = document.createElement('button'); open.className = 'btn sun'; open.textContent = 'Открыть';
+    open.onclick = () => { sfx('tick'); clearBuild(); startFree(b.pieces, {id:b.id, name:b.name}); };
+    const del = document.createElement('button'); del.className = 'btn'; del.textContent = 'Удалить';
+    del.onclick = () => ask('Удалить постройку?', '«' + b.name + '» исчезнет насовсем.', () => {
+      save.builds = save.builds.filter(x => x.id !== b.id); if (save.freeBuild === b.id) save.freeBuild = null; persist();
+      if (db) db.doc('builds/'+b.id).delete().catch(() => {}); refreshBuildsUi(); });
+    row.append(open, del); card.append(img, name, info, row); list.appendChild(card);
+  }
+}
+function storeBuild(name){
+  let b = S.build && save.builds.find(x => x.id === S.build.id);
+  if (!b){ b = {id:'b' + Date.now().toString(36) + Math.random().toString(36).slice(2,6)}; save.builds.push(b); }
+  b.name = name; b.pieces = serialize(); b.updated = Date.now(); b.synced = false;
+  S.build = {id:b.id, name}; freeTitle(); saveDraft(); pushRemote(b); sfx('win');
+  toast('Сохранено: «' + name + '». Ищи в разделе «Мои постройки» на главном экране.');
+}
+function saveClick(){
+  if (!S.pieces.length) return toast('Сначала построй что-нибудь.');
+  if (S.build) return storeBuild(S.build.name);
+  $('buildName').value = 'Постройка ' + (save.builds.length + 1); $('nameVeil').hidden = false; $('buildName').focus(); $('buildName').select();
+}
+function nameOk(){ const n = $('buildName').value.trim().slice(0,30) || 'Постройка'; $('nameVeil').hidden = true; storeBuild(n); }
+
+let pending = null;
+function win(){
+  hints.clear(); cursor.clear(); $('taskText').textContent = 'Модель собрана.'; const stars = {step:1, ghost:2, pic:3}[S.mode], l = S.level;
+  save.stars[l.id] = Math.max(save.stars[l.id] || 0, stars); persist();
+  $('winTitle').textContent = l.name + ': готово!';
+  $('winStars').innerHTML = '<i>' + '★'.repeat(stars) + '</i>' + '☆'.repeat(3-stars);
+  $('winText').textContent = stars < 3 ? 'Попробуй собрать эту же модель более сложным способом и получи больше звёзд.' : 'Три звезды! Это самый сложный способ сборки.';
+  const next = LEVELS[LEVELS.indexOf(l)+1];
+  $('winNext').hidden = !next || totalStars() < TIERS[next.tier].need; $('winHarder').hidden = stars === 3;
+  $('winVeil').hidden = false; sfx('win'); confetti(); S.screen = 'won';
+}
+
+/* ====================== small helpers: toast, dialogs, sound, confetti ====================== */
+let toastTimer = 0;
+function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.remove('off'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('off'), 5200); }
+let askCb = null;
+function ask(title, text, cb){ $('askTitle').textContent = title; $('askText').textContent = text; askCb = cb; $('askVeil').hidden = false; }
+$('askYes').onclick = () => { $('askVeil').hidden = true; askCb && askCb(); }; $('askNo').onclick = () => { $('askVeil').hidden = true; };
+let actx = null;
+function audio(){ actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); return actx; }
+/* quiet music-box loop, generated in the browser: 8 bars, C - Am - F - G */
+const music = {timer:0, next:0, step:0, out:null};
+const ARP = [[60,64,67,72,67,64,67,64],[57,60,64,69,64,60,64,60],[53,57,60,65,60,57,60,57],[55,59,62,67,62,59,62,59]];
+const TUNE = [76,0,79,0,76,0,74,0, 72,0,0,74,76,0,0,0, 77,0,76,0,72,0,69,0, 71,0,74,0,79,0,0,0,
+              84,0,79,0,76,0,79,0, 81,0,0,79,76,0,0,0, 77,0,81,0,84,0,81,0, 79,0,0,0,74,0,0,0];
+function musicNote(midi, t, dur, vol, type){
+  const o = actx.createOscillator(), g = actx.createGain(); o.type = type; o.frequency.value = 440*Math.pow(2, (midi-69)/12);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t+.015); g.gain.exponentialRampToValueAtTime(0.0001, t+dur);
+  o.connect(g).connect(music.out); o.start(t); o.stop(t+dur+.05);
+}
+function startMusic(){
+  if (!save.music || music.timer || document.hidden) return;
+  try {
+    audio(); if (!music.out){ music.out = actx.createGain(); music.out.connect(actx.destination); }
+    music.out.gain.value = .055; music.next = actx.currentTime + .1;
+    music.timer = setInterval(() => {
+      while (music.next < actx.currentTime + .5){
+        const i = music.step % 64, bar = (i >> 3) % 4, t = music.next;
+        musicNote(ARP[bar][i & 7], t, .9, .32, 'sine');
+        if ((i & 7) === 0) musicNote(ARP[bar][0]-12, t, 2.4, .5, 'sine');
+        if (TUNE[i]){ musicNote(TUNE[i], t, 1.3, .5, 'sine'); musicNote(TUNE[i]+12, t, .5, .08, 'triangle'); }
+        music.step++; music.next += .33;
+      }
+    }, 120);
+  } catch(e){}
+}
+function stopMusic(){ clearInterval(music.timer); music.timer = 0; if (music.out) music.out.gain.value = 0; }
+addEventListener('pointerup', startMusic, true); addEventListener('click', startMusic, true);
+document.addEventListener('visibilitychange', () => document.hidden ? stopMusic() : 0);
+function sfx(kind){
+  if (!save.sound) return;
+  try {
+    audio();
+    const tone = (f, t0, dur, type, vol) => { const o = actx.createOscillator(), g = actx.createGain(); o.type = type; o.frequency.value = f;
+      g.gain.setValueAtTime(vol, actx.currentTime+t0); g.gain.exponentialRampToValueAtTime(.001, actx.currentTime+t0+dur);
+      o.connect(g).connect(actx.destination); o.start(actx.currentTime+t0); o.stop(actx.currentTime+t0+dur+.02); };
+    if (kind==='snap'){ tone(190,0,.05,'square',.12); tone(1500,.012,.03,'triangle',.1); }
+    else if (kind==='pop') tone(420,0,.07,'triangle',.12);
+    else if (kind==='tick') tone(900,0,.03,'triangle',.07);
+    else if (kind==='no') tone(120,0,.16,'sawtooth',.09);
+    else if (kind==='win') [523,659,784,1047].forEach((f,i) => tone(f, i*.12, .25, 'triangle', .14));
+  } catch(e){}
+}
+function confetti(){
+  if (matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  const c = $('confetti'), ctx = c.getContext('2d'); c.width = innerWidth; c.height = innerHeight;
+  const cols = ['#C91A09','#F2CD37','#0055BF','#237841','#FE8A18','#ffffff'];
+  const bits = Array.from({length:130}, () => ({x:Math.random()*c.width, y:-20-Math.random()*c.height*.5, vx:(Math.random()-.5)*3, vy:2+Math.random()*4, s:8+Math.random()*10, c:cols[Math.random()*cols.length|0], r:Math.random()*6}));
+  const t0 = performance.now();
+  (function step(now){ ctx.clearRect(0,0,c.width,c.height); if (now-t0 > 3200) return;
+    for (const b of bits){ b.x += b.vx; b.y += b.vy; b.r += .1; ctx.save(); ctx.translate(b.x,b.y); ctx.rotate(b.r); ctx.fillStyle = b.c; ctx.fillRect(-b.s/2,-b.s/3,b.s,b.s*.66); ctx.restore(); }
+    requestAnimationFrame(step); })(t0);
+}
+
+/* ====================== input ====================== */
+const ptrs = new Map(); let drag = null, pinch = 0;
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  if (ptrs.size === 1) drag = {x:e.clientX, y:e.clientY, moved:false, btn:e.button};
+  else { const [a,b] = [...ptrs.values()]; pinch = Math.hypot(a.x-b.x, a.y-b.y); if (drag) drag.moved = true; }
+  if (e.pointerType !== 'mouse') hover(e);
+});
+canvas.addEventListener('pointermove', e => {
+  if (!ptrs.has(e.pointerId)){ hover(e); return; }
+  const prev = ptrs.get(e.pointerId), dx = e.clientX-prev.x, dy = e.clientY-prev.y; ptrs.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  if (ptrs.size === 2){ const [a,b] = [...ptrs.values()], d = Math.hypot(a.x-b.x, a.y-b.y); if (pinch) cam.r *= pinch/d; pinch = d; return; }
+  if (!drag) return;
+  if (!drag.moved && Math.hypot(e.clientX-drag.x, e.clientY-drag.y) > 6){ drag.moved = true; if (cursorObj) cursorObj.visible = false; }
+  if (drag.moved && S.screen !== 'home'){ cam.az -= dx*.006; cam.pol -= dy*.005; }
+});
+function pointerEnd(e){
+  if (!ptrs.has(e.pointerId)) return; ptrs.delete(e.pointerId);
+  if (drag && !drag.moved && e.type === 'pointerup'){ if (drag.btn === 2) rotateSel(), hover(e); else if (drag.btn === 0) click(e); }
+  if (!ptrs.size) drag = null; pinch = 0;
+}
+canvas.addEventListener('pointerup', pointerEnd); canvas.addEventListener('pointercancel', pointerEnd);
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('wheel', e => { e.preventDefault(); if (S.screen !== 'home') cam.r *= Math.exp(e.deltaY*.0012); }, {passive:false});
+addEventListener('keydown', e => {
+  if (e.target && e.target.tagName === 'INPUT'){ if (e.key === 'Enter') nameOk(); return; }
+  if (S.screen !== 'play') return;
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && (k==='z' || k==='я')){ e.preventDefault(); undo(); }
+  else if (k==='r' || k==='к') rotateSel();
+  else if (k==='e' || k==='у') setTool(S.tool==='erase' ? 'build' : 'erase');
+  else if (k==='arrowleft') cam.az -= .2; else if (k==='arrowright') cam.az += .2;
+  else if (k==='arrowup') cam.pol -= .1; else if (k==='arrowdown') cam.pol += .1;
+});
+$('goLevels').onclick = () => { sfx('tick'); openLevels(); };
+$('goFree').onclick = () => { sfx('tick'); clearBuild(); startFree(); };
+$('goBuilds').onclick = () => { sfx('tick'); openBuilds(); };
+$('buildsBack').onclick = () => { $('builds').hidden = true; $('home').hidden = false; S.screen = 'home'; };
+$('tSave').onclick = saveClick; $('nameOk').onclick = nameOk; $('nameCancel').onclick = () => { $('nameVeil').hidden = true; };
+$('tMusic').onclick = () => { save.music = !save.music; persist(); $('tMusic').textContent = 'Музыка: ' + (save.music ? 'вкл' : 'выкл'); save.music ? startMusic() : stopMusic(); };
+$('tMusic').textContent = 'Музыка: ' + (save.music ? 'вкл' : 'выкл');
+$('winKeep').onclick = () => { const ps = serialize(); clearBuild(); startFree(ps, null); };
+$('levelsBack').onclick = () => { $('levels').hidden = true; $('home').hidden = false; S.screen = 'home'; };
+$('modeCancel').onclick = () => { $('modeVeil').hidden = true; };
+document.querySelectorAll('#modeVeil [data-mode]').forEach(b => b.onclick = () => { sfx('tick'); startLevel(pending, b.dataset.mode); });
+$('exit').onclick = () => { if (S.mode === 'free'){ saveDraft(); goHome(); } else { clearBuild(); hints.clear(); cursor.clear(); showcaseOff(); openLevels(); } };
+function showcaseOff(){ setPreview(null); S.mode = null; }
+$('tRot').onclick = rotateSel; $('tUndo').onclick = undo;
+$('tErase').onclick = () => setTool(S.tool==='erase' ? 'build' : 'erase');
+$('tSound').onclick = () => { save.sound = !save.sound; persist(); $('tSound').textContent = 'Звук: ' + (save.sound ? 'вкл' : 'выкл'); sfx('tick'); };
+$('tSound').textContent = 'Звук: ' + (save.sound ? 'вкл' : 'выкл');
+$('tClear').onclick = () => { if (!S.pieces.length) return;
+  ask(S.mode==='free' ? 'Убрать все детали?' : 'Начать заново?', 'Все детали с площадки исчезнут.', () => { clearBuild(); if (S.remaining) S.remaining = new Set(S.targets.map(t => t.i)); changed(); }); };
+$('tCheck').onclick = () => {
+  const r = compare(); if (r.win) return win();
+  const bad = r.badP.size;
+  toast((bad ? 'Лишних или неправильных деталей: ' + bad + ' (мигают красным). ' : '') + (r.missing ? 'Ещё не собрано мест: ' + r.missing + '.' : '') + (!bad && !r.missing ? 'Почти готово, проверь цвета.' : ''));
+  sfx(bad ? 'no' : 'tick');
+  const flash = new THREE.Group(); for (const p of r.badP){ const o = buildPiece(p.type, p.color, eraseMat); positionPiece(o, p.type, p.x, p.y, p.z, p.rot); o.scale.setScalar(1.04); flash.add(o); }
+  scene.add(flash); setTimeout(() => scene.remove(flash), 1800);
+};
+$('preview').onclick = () => $('preview').classList.toggle('big');
+$('cL').onclick = () => cam.az -= .4; $('cR').onclick = () => cam.az += .4; $('cIn').onclick = () => cam.r *= .85; $('cOut').onclick = () => cam.r *= 1.18;
+$('winList').onclick = () => { clearBuild(); openLevels(); };
+$('winNext').onclick = () => { pending = LEVELS[LEVELS.indexOf(S.level)+1]; $('winVeil').hidden = true; clearBuild(); S.screen = 'levels'; $('modeTitle').textContent = pending.name; $('modeVeil').hidden = false; };
+$('winHarder').onclick = () => startLevel(S.level, S.mode==='step' ? 'ghost' : 'pic');
+
+/* ====================== loop ====================== */
+function resize(){ const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w/h; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+let last = performance.now();
+function frame(now){
+  const dt = Math.min(.05, (now-last)/1000); last = now;
+  if (S.screen === 'home' || S.screen === 'levels' || S.screen === 'builds') cam.az += dt*.12;
+  placeCamera();
+  for (const p of S.pieces) if (p.pop){ const k = Math.min(1, (now-p.pop)/140); p.obj.scale.setScalar(.7 + .3*k*(2-k)); if (k === 1) p.pop = 0; }
+  if (stepMat) stepMat.opacity = .42 + .28*Math.sin(now/220);
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight); renderer.render(scene, camera);
+  if (pvModel && !$('preview').hidden && !$('hud').hidden){
+    const r = $('preview').getBoundingClientRect(), b = 4, x = r.left+b, y = innerHeight-r.bottom+b, w = r.width-2*b, h = r.height-2*b;
+    pvAz += dt*.5; const d = pvFit.dist, c = pvFit.center;
+    pvCam.position.set(c.x + d*.86*Math.sin(pvAz), c.y + d*.5, c.z + d*.86*Math.cos(pvAz)); pvCam.lookAt(c);
+    renderer.setScissorTest(true); renderer.setScissor(x, y, w, h); renderer.setViewport(x, y, w, h); renderer.render(pvScene, pvCam); renderer.setScissorTest(false);
+  }
+  if (!window.__paused) requestAnimationFrame(frame);
+}
+
+/* ====================== boot ====================== */
+function boot(data){
+  data = data || {};
+  const level = LEVELS.find(l => l.id === data.level);
+  if (data.mode === 'free') startFree(data.pieces);
+  else if (level && data.mode) startLevel(level, data.mode, data.pieces);
+  else goHome();
+  requestAnimationFrame(frame); refreshBuildsUi(); initDb();
+}
+const hot = window.claude && window.claude.hot;
+if (hot && hot.snapshot) hot.snapshot(() => ({mode:S.screen==='play' ? S.mode : null, level:S.level && S.level.id, pieces:S.screen==='play' ? serialize() : []}));
+if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
+window.__camera = camera; window.__kg = {S, LEVELS, DEF, startLevel, startFree, addPiece, compare, changed, fits, supported, cellsFor, frame, cam};
+</script>
+</body>
+</html>
